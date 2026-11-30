@@ -1,2 +1,6 @@
 .DS_Store
 .claude/
+istockphoto-*.jpg
+Sounds/
+*.wav
+!166625__jzazvurek__childs-scream-8.wav

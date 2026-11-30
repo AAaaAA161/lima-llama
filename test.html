@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<title>Lima Llama – Tests</title>
+<pre id="out">läuft …</pre>
+<script>
+// Echte Koordinaten: Salzburg, Braunau (40 km), Lübeck, Salzburg, Salzburg
+let locations = [
+  { lng: 13.0550, lat: 47.8095 },
+  { lng: 13.0333, lat: 48.2500 },
+  { lng: 10.6866, lat: 53.8655 },
+  { lng: 13.0550, lat: 47.8095 },
+  { lng: 13.0550, lat: 47.8095 },
+];
+</script>
+<script src="geo.js"></script>
+<script>
+const out = [];
+function check(name, actual, expected) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  out.push((ok ? 'OK    ' : 'FEHLER') + '  ' + name + (ok ? '' : `: ${JSON.stringify(actual)} statt ${JSON.stringify(expected)}`));
+}
+const round = x => Math.round(x * 100) / 100;
+
+buildRouteGroups();
+check('Orte unter 100 km teilen eine Gruppe', routeGroup, [0, 0, 2, 0, 0]);
+
+const b1 = nextRouteBulge(0, 1);   // Salzburg → Braunau
+const b2 = nextRouteBulge(1, 2);   // Braunau → Lübeck, erste Strecke
+const b3 = nextRouteBulge(2, 3);   // Lübeck → Salzburg, zweite Strecke derselben Orte
+const b4 = nextRouteBulge(3, 4);   // auf der Stelle
+check('Erste Strecke: volle Wölbung', round(b2.amount), 0.15);
+check('Wiederholung: flacher', round(b3.amount), 0.07);
+check('Rückweg ist umgekehrt', [b2.reversed, b3.reversed], [false, true]);
+check('Kurzer Sprung in derselben Gruppe zählt normal', round(b1.amount), 0.15);
+check('Hüpfer auf der Stelle zählt nicht', [round(b4.amount), routeCount['0-0']], [0.15, 1]);
+
+routeCount = {};
+check('Neue Runde beginnt wieder bei 0.15', round(nextRouteBulge(1, 2).amount), 0.15);
+
+const failed = out.filter(l => l.startsWith('FEHLER')).length;
+out.push('', failed ? `${failed} Test(s) fehlgeschlagen` : 'Alle Tests bestanden');
+document.getElementById('out').textContent = out.join('\n');
+document.title = failed ? 'FEHLER' : 'OK';
+</script>

@@ -307,6 +307,7 @@
 <div id="title">Lima Llama 🦙</div>
 <button id="fullscreen-btn" title="Vollbild">⛶</button>
 
+<script src="geo.js"></script>
 <script>
 // ═══════════════════════════════════════════════════════════════
 // MAPBOX
@@ -329,7 +330,7 @@ const overlay = document.getElementById('overlay');
 const ctx     = overlay.getContext('2d');
 const llamaEl = document.getElementById('llama');
 
-// Fallback, falls das extern gehostete GIF nicht mehr erreichbar ist
+// Fallback, falls llama.gif fehlt
 const LLAMA_FALLBACK = 'data:image/svg+xml,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="378" height="498" viewBox="0 0 378 498">' +
   '<text x="189" y="420" font-size="360" text-anchor="middle">🦙</text></svg>');
@@ -444,24 +445,9 @@ const boomAudio    = new Audio(oggOrM4a('boom'));
 const deathAudio   = new Audio(oggOrM4a('tot'));
 const ALL_AUDIO    = [screamAudio, hummingAudio, bellAudio, boomAudio, deathAudio];
 
-function playDeath() {
-  deathAudio.currentTime = 0;
-  deathAudio.play().catch(() => {});
-}
-
-function playBoom() {
-  boomAudio.currentTime = 0;
-  boomAudio.play().catch(() => {});
-}
-
-function playScream() {
-  screamAudio.currentTime = 0;
-  screamAudio.play().catch(() => {});
-}
-
-function playBell() {
-  bellAudio.currentTime = 0;
-  bellAudio.play().catch(() => {});
+function play(a) {
+  a.currentTime = 0;
+  a.play().catch(() => {});
 }
 
 function preloadAudio(a) {
@@ -546,18 +532,12 @@ let frozen       = false;   // Lama als Standbild (BUSTED)
 let bustedToken  = 0;
 let bustedFinish = null;
 
-function lerp(a, b, t) { return a + (b - a) * t; }
 function smooth(t) { return t * t * (3 - 2 * t); }
 function clamp01(t) { return Math.max(0, Math.min(1, t)); }
 
 // ── Großkreis (Flugbogen) ─────────────────────────────────────
-const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const PATH_STEPS = 96;
 
-function toVec(lng, lat) {
-  const a = lng * D2R, b = lat * D2R;
-  return [Math.cos(b) * Math.cos(a), Math.cos(b) * Math.sin(a), Math.sin(b)];
-}
 
 // Punkte entlang des Großkreises von → nach, Längengrade fortlaufend
 // (ohne Sprung an der Datumsgrenze)
@@ -591,45 +571,6 @@ function greatCirclePath(from, to, amount = BULGE, reversed = false) {
 // und Nord-Süd-Strecken, die als Großkreis auf der Karte gerade wären.
 // Die Wölbung ist ein Anteil der Sehnenlänge und geht zur Seite, zu der
 // sich der Großkreis ohnehin schon biegt.
-//
-// Wiederholte Strecken: Orte unter ROUTE_GROUP_KM Abstand zählen als ein
-// Ort (Salzburg, Braunau, Ried). Jede weitere Strecke zwischen denselben
-// Orten – egal in welcher Richtung – wird um BULGE_STEP flacher, damit die
-// Bögen ineinander liegen statt sich zu überdecken.
-const BULGE          = 0.15;
-const BULGE_STEP     = 0.08;
-const ROUTE_GROUP_KM = 100;
-
-let routeGroup = [];   // Station → Gruppen-Nr. (nahe Orte teilen eine)
-let routeCount = {};   // "g1-g2" → wie oft in dieser Runde schon geflogen
-
-function distKm(a, b) {
-  const v1 = toVec(a.lng, a.lat), v2 = toVec(b.lng, b.lat);
-  const dot = Math.max(-1, Math.min(1, v1[0]*v2[0] + v1[1]*v2[1] + v1[2]*v2[2]));
-  return Math.acos(dot) * 6371;
-}
-
-function buildRouteGroups() {
-  routeGroup = [];
-  locations.forEach((loc, i) => {
-    let g = i;
-    for (let j = 0; j < i; j++) {
-      if (distKm(loc, locations[j]) < ROUTE_GROUP_KM) { g = routeGroup[j]; break; }
-    }
-    routeGroup.push(g);
-  });
-}
-
-// Wölbung für den Sprung von Station i nach Station j. Liefert Stärke und
-// ob die Richtung umgekehrt zur festen Reihenfolge der Gruppen ist.
-function nextRouteBulge(i, j) {
-  if (distKm(locations[i], locations[j]) < 1) return { amount: BULGE, reversed: false };  // auf der Stelle: zählt nicht
-  const gi = routeGroup[i], gj = routeGroup[j];
-  const key = Math.min(gi, gj) + '-' + Math.max(gi, gj);
-  const n = routeCount[key] || 0;
-  routeCount[key] = n + 1;
-  return { amount: BULGE - BULGE_STEP * n, reversed: gi > gj };
-}
 
 function bulgePath(pts, amount = BULGE, reversed = false) {
   const n = pts.length - 1;
@@ -888,31 +829,42 @@ function updateTimeline(year, idx, atStation) {
 
 // ── Routen-Spur ───────────────────────────────────────────────
 let trailDone = [];   // abgeschlossene Sprünge (je ein Koordinaten-Array)
+const TRAIL_LAYERS = ['trail', 'trail-live'];
+
+// Fertige Sprünge ändern sich nur bei der Landung ('trail'); jedes Frame
+// wird nur der laufende Sprung neu übergeben ('trail-live').
+function lineData(lines) {
+  return {
+    type: 'FeatureCollection',
+    features: lines.filter(c => c.length > 1)
+      .map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } }))
+  };
+}
 
 function setTrail(partial) {
-  const src = map.getSource('trail');
-  if (!src) return;
-  const lines = partial && partial.length > 1 ? trailDone.concat([partial]) : trailDone;
-  src.setData({
-    type: 'FeatureCollection',
-    features: lines.map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: c } }))
-  });
+  const live = map.getSource('trail-live');
+  if (!live) return;
+  if (partial) { live.setData(lineData([partial])); return; }
+  map.getSource('trail').setData(lineData(trailDone));
+  live.setData(lineData([]));
 }
 
 function addTrailLayer() {
-  map.addSource('trail', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  map.addLayer({
-    id: 'trail',
-    type: 'line',
-    source: 'trail',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: {
-      'line-color': '#B71C1C',
-      'line-width': 2.5,
-      'line-opacity': TRAIL_OPACITY,
-      'line-dasharray': [1.5, 1.5]
-    }
-  });
+  for (const id of TRAIL_LAYERS) {
+    map.addSource(id, { type: 'geojson', data: lineData([]) });
+    map.addLayer({
+      id,
+      type: 'line',
+      source: id,
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#B71C1C',
+        'line-width': 2.5,
+        'line-opacity': TRAIL_OPACITY,
+        'line-dasharray': [1.5, 1.5]
+      }
+    });
+  }
 }
 function project(lng, lat) { const p = map.project([lng, lat]); return [p.x, p.y]; }
 
@@ -975,7 +927,7 @@ function arriveAt(idx) {
   after(ARRIVE_PAUSE, () => {
     if (isLast) {                    // letzter Satz: X-Auge, Lama erstarrt
       freezeLlama(true);
-      playDeath();
+      play(deathAudio);
     }
   });
   after(ARRIVE_PAUSE, () => speak(loc.say, () => {
@@ -1045,11 +997,11 @@ let trailOpacityNow  = 1;
 function setTrailOpacity(k) {
   if (Math.abs(k - trailOpacityNow) < 0.005) return;
   trailOpacityNow = k;
-  if (map.getLayer('trail')) map.setPaintProperty('trail', 'line-opacity', TRAIL_OPACITY * k);
+  for (const id of TRAIL_LAYERS) if (map.getLayer(id)) map.setPaintProperty(id, 'line-opacity', TRAIL_OPACITY * k);
 }
 
 function finale() {
-  playBell();
+  play(bellAudio);
 
   after(800, () => {
     showGrave     = true;
@@ -1128,7 +1080,7 @@ let deathFrame = null;   // { bmp, eye: {x, y, r}, fur }
 
 async function prepareDeathFrame() {
   try {
-    const blob = await (await fetch(llamaEl.src, { mode: 'cors' })).blob();
+    const blob = await (await fetch(llamaEl.src)).blob();
     const bmp  = await createImageBitmap(blob);
     const c = document.createElement('canvas');
     c.width = bmp.width; c.height = bmp.height;
@@ -1163,7 +1115,7 @@ async function prepareDeathFrame() {
     const eye = { x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2, r: Math.max(x1 - x0, y1 - y0) / 2 + 1 };
     const [fr, fg, fb] = px(Math.max(0, Math.round(eye.x - eye.r - 3)), Math.round(eye.y));
     deathFrame = { bmp, eye, fur: `rgb(${fr},${fg},${fb})` };
-  } catch (e) { /* ohne CORS: dann eben ohne X-Auge */ }
+  } catch (e) { /* GIF nicht lesbar: dann eben ohne X-Auge */ }
 }
 
 function drawDeadEye(sc, f) {
@@ -1235,8 +1187,8 @@ function busted(loc, done) {
   stopMelody();
   const dying = locIdx === locations.length - 1;   // letzte Station: bleibt tot
   freezeLlama(dying);
-  playScream();
-  playBoom();
+  play(screamAudio);
+  play(boomAudio);
 
   stampEl.removeAttribute('style');
   stampEl.className = '';
@@ -1795,10 +1747,16 @@ map.on('load', async () => {
   try {
     await loadLocations();
   } catch (e) {
-    startHint.textContent = 'locations.json konnte nicht geladen werden (lokalen Server benutzen, siehe README)';
+    startHint.textContent = 'locations.json: ' + e.message;
     return;
   }
   if (!locations.length) return;
+  const bad = locations.findIndex(l =>
+    !Number.isFinite(l.lng) || !Number.isFinite(l.lat) || !/^\d+$/.test(String(l.year).trim()));
+  if (bad >= 0) {
+    startHint.textContent = `locations.json: Station ${bad + 1} (${locations[bad].name}) braucht Zahlen bei lng, lat und year`;
+    return;
+  }
   addTrailLayer();
   buildRouteGroups();
   buildTimeline();

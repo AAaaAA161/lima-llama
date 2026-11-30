@@ -12,7 +12,9 @@ python3 -m http.server 8000
 
 Danach http://localhost:8000 öffnen, warten, bis die Karte geladen ist, und klicken.
 
-Alternativ: GitHub Pages für das Repo aktivieren (Settings → Pages → Branch `main`).
+Online läuft die Seite über GitHub Pages (Branch `main`): https://aaaaaa161.github.io/lima-llama/
+
+Mit `?klassisch` in der URL fliegt das Lama schlichte Bögen statt Wellen und Loopings.
 
 ## Kiosk-Modus (Ausstellung)
 
@@ -55,17 +57,19 @@ Jeder Eintrag in `akte` hat die Felder `datum`, `behoerde`, `vorwurf`. Leere Fel
 
 Die Akte bleibt je nach Textlänge mindestens 5 Sekunden offen, ein Klick schließt sie früher. Löschst du `akte` bei einer Station (oder lässt die Liste leer), gibt es dort keinen Stempel.
 
-Wie lange Gedanke und Satz zu sehen sind, richtet sich automatisch nach der Textlänge. Platzhalter stehen in eckigen Klammern, z. B. `[Satz in Lima, 1976]`.
+Wie lange Gedanke und Satz zu sehen sind, richtet sich automatisch nach der Textlänge. `lng`, `lat` und `year` müssen Zahlen sein, sonst nennt der Startbildschirm die fehlerhafte Station.
 
 Die letzte Station löst das Finale aus.
 
 ## Mapbox-Token
 
-Der Token in `index.html` ist ein öffentlicher `pk.`-Token und im Browser ohnehin sichtbar. Er sollte im [Mapbox-Dashboard](https://account.mapbox.com/access-tokens/) auf die Domains beschränkt sein, auf denen die Seite läuft (z. B. `https://<user>.github.io/*` und `http://localhost:*`).
+Der Token in `index.html` ist ein öffentlicher `pk.`-Token und im Browser ohnehin sichtbar. Er sollte im [Mapbox-Dashboard](https://account.mapbox.com/access-tokens/) auf die Domains beschränkt sein, auf denen die Seite läuft (`https://aaaaaa161.github.io/lima-llama/*` und `http://localhost:*`).
 
 ## Dateien
 
-- `index.html`: die gesamte Anwendung (Mapbox GL JS + Canvas-Overlay)
+- `index.html`: die Anwendung (Mapbox GL JS + Canvas-Overlay)
+- `geo.js`: Routen-Logik (Ortsgruppen, Wölbung wiederholter Strecken)
+- `test.html`: Tests für `geo.js`, im Browser öffnen (z. B. http://localhost:8000/test.html)
 - `locations.json`: Stationen
 - `llama.gif`: das Lama
 - `humming.m4a`, `bell.mp3`, `boom.ogg`/`boom.m4a`, `tot.ogg`/`tot.m4a`, `166625__jzazvurek__childs-scream-8.wav`: Ton (M4A wird nur in Browsern ohne OGG-Unterstützung geladen, z. B. ältere Safari)
